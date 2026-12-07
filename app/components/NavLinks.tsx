@@ -51,7 +51,7 @@ export default function NavLinks() {
         <a
           key={link.id}
           href={`#${link.id}`}
-          className={active === link.id ? "active" : ""}
+          className={active === link.id ? "is-current" : ""}
           aria-current={active === link.id ? "true" : undefined}
         >
           {link.label}
