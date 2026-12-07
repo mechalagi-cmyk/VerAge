@@ -26,20 +26,52 @@ export default function LoginPage() {
       });
 
     if (loginError) {
-      setError(loginError.message);
+      const msg = loginError.message.toLowerCase();
+      setError(
+        msg.includes("invalid login")
+          ? "Incorrect email or password."
+          : msg.includes("not confirmed")
+          ? "Please verify your email first. Check your inbox for the confirmation link."
+          : loginError.message
+      );
       setLoading(false);
       return;
     }
 
-    const { data: profile, error: profileError } = await supabase
+    let { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("role")
       .eq("id", data.user.id)
       .maybeSingle();
 
+    // Self-heal: if the profile row was not created at signup, create a merchant profile.
+    if (!profileError && !profile) {
+      const { data: created, error: createError } = await supabase
+        .from("profiles")
+        .upsert(
+          {
+            id: data.user.id,
+            role: "merchant",
+            full_name: data.user.user_metadata?.full_name ?? null,
+          },
+          { onConflict: "id" }
+        )
+        .select("role")
+        .maybeSingle();
+
+      if (!createError) {
+        profile = created;
+      } else {
+        profileError = createError;
+      }
+    }
+
     if (profileError || !profile) {
       await supabase.auth.signOut();
-      setError(profileError?.message || "User profile not found.");
+      setError(
+        profileError?.message ||
+          "User profile not found. Please contact the administrator."
+      );
       setLoading(false);
       return;
     }
@@ -62,7 +94,7 @@ export default function LoginPage() {
     <main className="min-h-screen flex items-center justify-center bg-[#f8f4ed] px-6 py-12">
       <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg">
         <div className="mb-8 text-center">
-          <h1 className="font-times new roman text-4xl font-semibold text-[#641c2b]">
+          <h1 className="font-serif text-4xl font-semibold text-[#641c2b]">
             VerAge
           </h1>
 
@@ -124,7 +156,7 @@ export default function LoginPage() {
         </form>
 
         <p className="mt-6 text-center text-sm text-gray-500">
-          Don't have an account?{" "}
+          Don&apos;t have an account?{" "}
           <a
             href="/signup"
             className="font-semibold text-[#641c2b] hover:underline"

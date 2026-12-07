@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
+import Logo from "../components/Logo";
 
 const WestJavaMap = dynamic(
   () => import("../components/maps/WestJavaMap"),
@@ -46,6 +47,7 @@ export default function MerchantDashboard() {
   const router = useRouter();
 
   const [menu, setMenu] = useState("Overview");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [accountLoading, setAccountLoading] = useState(false);
 
@@ -140,7 +142,13 @@ export default function MerchantDashboard() {
 
   useEffect(() => {
     loadUser();
+    setSidebarOpen(window.innerWidth >= 768);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function closeSidebarOnMobile() {
+    if (window.innerWidth < 768) setSidebarOpen(false);
+  }
 
   async function handleAgeVerification() {
     setMessage("");
@@ -226,7 +234,18 @@ export default function MerchantDashboard() {
     <main className="min-h-screen bg-[#FAF8F4] text-[#38272B]">
 
       {/* SIDEBAR */}
-      <aside className="fixed left-0 top-0 z-20 hidden h-screen w-64 flex-col bg-[#541D2E] px-6 py-8 shadow-xl md:flex">
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-20 bg-black/40 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      <aside
+        className={`fixed left-0 top-0 z-30 flex h-screen w-64 flex-col overflow-y-auto bg-[#541D2E] px-6 py-8 shadow-xl transition-transform duration-300 ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
 
         <div>
           <h1
@@ -253,6 +272,7 @@ export default function MerchantDashboard() {
               key={item}
 
 onClick={() => {
+  closeSidebarOnMobile();
   if (item === "Business Profile") {
     router.push("/merchant/register");
   } else if (item === "Age Verification") {
@@ -289,29 +309,41 @@ onClick={() => {
       </aside>
 
       {/* MAIN CONTENT */}
-      <section className="min-h-screen md:ml-64">
+      <section className={`min-h-screen transition-[margin] duration-300 ${sidebarOpen ? "md:ml-64" : "md:ml-0"}`}>
 
         {/* HEADER */}
-        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E9DED5] bg-white/95 px-6 py-5 backdrop-blur-md md:px-10">
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#E9DED5] bg-white/95 px-4 py-4 backdrop-blur-md md:px-10 md:py-5">
 
-          <div>
-            <p className="text-xs font-medium tracking-wide text-[#8A7778]">
-              MERCHANT PORTAL / {menu.toUpperCase()}
-            </p>
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((open) => !open)}
+              aria-label={sidebarOpen ? "Close menu" : "Open menu"}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[#E9DED5] bg-[#FAF8F4] text-lg text-[#541D2E] transition hover:border-[#B68A45] hover:bg-[#F5EBDD]"
+            >
+              {sidebarOpen ? "✕" : "☰"}
+            </button>
 
-            <h2 className="mt-1 text-xl font-semibold text-[#541D2E]">
-              {menu}
-            </h2>
+            <div className="min-w-0">
+              <p className="truncate text-[10px] font-medium tracking-wide text-[#8A7778] md:text-xs">
+                MERCHANT PORTAL / {menu.toUpperCase()}
+              </p>
+
+              <h2 className="mt-1 truncate text-lg font-semibold text-[#541D2E] md:text-xl">
+                {menu}
+              </h2>
+            </div>
           </div>
 
           <button
+            type="button"
             onClick={loadUser}
             disabled={accountLoading}
-            className="max-w-[180px] truncate rounded-lg border border-[#E9DED5] bg-[#FAF8F4] px-4 py-2.5 text-xs font-semibold text-[#541D2E] transition hover:border-[#B68A45] hover:bg-[#F5EBDD] disabled:cursor-wait disabled:opacity-60"
+            title={email || "VerAge"}
+            aria-label="VerAge"
+            className="shrink-0 rounded-xl disabled:cursor-wait disabled:opacity-60"
           >
-            {accountLoading
-              ? "Loading..."
-              : email || "Load Account"}
+            <Logo size={40} />
           </button>
         </header>
 

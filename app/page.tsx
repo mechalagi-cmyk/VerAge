@@ -14,8 +14,8 @@ export default function Home() {
           <a href="#portal">Portal</a>
         </div>
 
-        <a href="#portal" className="nav-button">
-          Get Started →
+        <a href="/login" className="nav-button">
+          Login
         </a>
       </nav>
 

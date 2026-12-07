@@ -8,6 +8,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
+import Logo from "../components/Logo";
 
 const WestJavaMap = dynamic(
   () => import("../components/maps/WestJavaMap"),
@@ -86,6 +87,10 @@ export default function GovernmentDashboard() {
   const router = useRouter();
 
   const [activeMenu, setActiveMenu] = useState<Menu>("Overview");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [businessStatusFilter, setBusinessStatusFilter] = useState<
+    "All" | "Pending" | "Verified" | "Rejected"
+  >("All");
 
   const [reportPeriod, setReportPeriod] = useState<
     "all" | "today" | "7days" | "30days" | "month" | "custom"
@@ -214,6 +219,8 @@ export default function GovernmentDashboard() {
 
   useEffect(() => {
     loadDashboard();
+    setSidebarOpen(window.innerWidth >= 768);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // LOGOUT
@@ -343,6 +350,7 @@ export default function GovernmentDashboard() {
 
   // MENU NAVIGATION
   function changeMenu(menu: Menu) {
+    if (window.innerWidth < 768) setSidebarOpen(false);
     setActiveMenu(menu);
     setError("");
     setSuccess("");
@@ -365,6 +373,12 @@ export default function GovernmentDashboard() {
   const rejectedBusinesses = businesses.filter(
     (business) => business.verification_status === "Rejected"
   ).length;
+
+  const filteredBusinesses = businesses.filter(
+    (business) =>
+      businessStatusFilter === "All" ||
+      business.verification_status === businessStatusFilter
+  );
 
   // AGE VERIFICATION STATISTICS
   const filteredAgeVerifications = ageVerifications.filter((item) => {
@@ -592,6 +606,72 @@ export default function GovernmentDashboard() {
     );
   }
 
+  // EXPORT MERCHANT AGE VERIFICATION DATA
+  function exportAgeExcel() {
+    const reportDate = new Date().toLocaleDateString("en-CA");
+
+    const rows = filteredAgeVerifications.map((item, index) => ({
+      No: index + 1,
+      Business: item.businesses?.business_name || "-",
+      City: item.businesses?.city || "-",
+      Province: item.businesses?.province || "-",
+      "Verification Date": new Date(item.verification_date).toLocaleDateString("en-GB"),
+      Age: item.age,
+      Result: item.verification_result,
+      OCR: item.ocr_status,
+      "Face Match": item.face_match_status,
+      Liveness: item.liveness_status,
+      Dukcapil: item.dukcapil_status,
+    }));
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(rows),
+      "Age Verifications"
+    );
+    XLSX.writeFile(workbook, `VerAge_AgeVerification_${reportDate}.xlsx`);
+  }
+
+  function exportAgePDF() {
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+
+    doc.setFontSize(18);
+    doc.setTextColor(84, 29, 46);
+    doc.text("VerAge Age Verification Report", 14, 18);
+
+    doc.setFontSize(10);
+    doc.setTextColor(100, 100, 100);
+    doc.text(
+      `Report Date: ${new Date().toLocaleDateString("en-GB")}  |  Filter: ${ageResultFilter}  |  Records: ${filteredAgeVerifications.length}`,
+      14,
+      26
+    );
+
+    autoTable(doc, {
+      startY: 32,
+      head: [["No.", "Business", "City", "Date", "Age", "Result", "OCR", "Face", "Liveness", "Dukcapil"]],
+      body: filteredAgeVerifications.map((item, index) => [
+        index + 1,
+        item.businesses?.business_name || "-",
+        item.businesses?.city || "-",
+        new Date(item.verification_date).toLocaleDateString("en-GB"),
+        item.age,
+        item.verification_result,
+        item.ocr_status,
+        item.face_match_status,
+        item.liveness_status,
+        item.dukcapil_status,
+      ]),
+      styles: { fontSize: 8, cellPadding: 3, overflow: "linebreak" },
+      headStyles: { fillColor: [84, 29, 46], textColor: [255, 255, 255] },
+      alternateRowStyles: { fillColor: [250, 248, 244] },
+      margin: { left: 14, right: 14 },
+    });
+
+    doc.save(`VerAge_AgeVerification_${new Date().toLocaleDateString("en-CA")}.pdf`);
+  }
+
   const menuItems: Menu[] = [
     "Overview",
     "Business Verification",
@@ -622,16 +702,25 @@ export default function GovernmentDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF8F4] md:flex">
+    <div className="min-h-screen bg-[#FAF8F4]">
 
-      {/* SIDEBAR */}
-      <aside className="w-full bg-[#541D2E] p-6 text-white md:min-h-screen md:w-64 md:shrink-0">
-        <h1
-          className="mb-2 text-center text-3xl"
-          style={{ fontFamily: "Cormorant Garamond, serif" }}
-        >
-          VerAge
-        </h1>
+      {/* MOBILE OVERLAY */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-20 bg-black/40 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* SIDEBAR (pinned, collapsible) */}
+      <aside
+        className={`fixed left-0 top-0 z-30 h-screen w-64 overflow-y-auto bg-[#541D2E] p-6 text-white shadow-xl transition-transform duration-300 ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="mb-3 flex justify-center">
+          <Logo size={44} withText />
+        </div>
 
         <p className="mb-10 text-center text-xs text-[#E9C98E]">
           GOVERNMENT CONTROL CENTER
@@ -675,10 +764,19 @@ export default function GovernmentDashboard() {
       </aside>
 
       {/* MAIN CONTENT */}
-      <main className="min-w-0 flex-1 p-6 md:p-10">
+      <main className={`min-w-0 p-5 transition-[margin] duration-300 md:p-10 ${sidebarOpen ? "md:ml-64" : "md:ml-0"}`}>
 
         {/* HEADER */}
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((open) => !open)}
+              aria-label={sidebarOpen ? "Close menu" : "Open menu"}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[#E9DED5] bg-white text-lg text-[#541D2E] transition hover:border-[#B68A45] hover:bg-[#F5EBDD]"
+            >
+              {sidebarOpen ? "✕" : "☰"}
+            </button>
           <div>
             <p className="text-sm text-[#8A7778]">
               VerAge / Government / {activeMenu}
@@ -707,6 +805,7 @@ export default function GovernmentDashboard() {
               {activeMenu === "Reports" &&
                 "View business registration and verification reports."}
             </p>
+          </div>
           </div>
 
           <button
@@ -870,8 +969,32 @@ export default function GovernmentDashboard() {
               </div>
 
               <span className="text-sm text-[#8A7778]">
-                {totalBusinesses} businesses
+                {filteredBusinesses.length} of {totalBusinesses} businesses
               </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-b border-[#E9DED5] px-6 py-4">
+              {(
+                [
+                  { key: "All", label: "All", count: totalBusinesses },
+                  { key: "Pending", label: "Pending", count: pendingBusinesses },
+                  { key: "Verified", label: "Approved", count: verifiedBusinesses },
+                  { key: "Rejected", label: "Rejected", count: rejectedBusinesses },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setBusinessStatusFilter(tab.key)}
+                  className={`rounded-full border px-4 py-2 text-xs font-medium transition ${
+                    businessStatusFilter === tab.key
+                      ? "border-[#541D2E] bg-[#541D2E] text-white"
+                      : "border-[#E9DED5] bg-white text-[#541D2E] hover:bg-[#F5EBDD]"
+                  }`}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              ))}
             </div>
 
             {businesses.length === 0 ? (
@@ -882,6 +1005,10 @@ export default function GovernmentDashboard() {
                 <p className="mt-2 text-sm text-[#8A7778]">
                   New merchant registrations will appear here.
                 </p>
+              </div>
+            ) : filteredBusinesses.length === 0 ? (
+              <div className="p-10 text-center text-sm text-[#8A7778]">
+                No {businessStatusFilter.toLowerCase()} businesses found.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -898,7 +1025,7 @@ export default function GovernmentDashboard() {
                   </thead>
 
                   <tbody>
-                    {businesses.map((business) => (
+                    {filteredBusinesses.map((business) => (
                       <tr
                         key={business.id}
                         className="border-t border-[#E9DED5] text-sm"
@@ -931,7 +1058,9 @@ export default function GovernmentDashboard() {
                                 : "bg-yellow-100 text-yellow-700"
                             }`}
                           >
-                            {business.verification_status}
+                            {business.verification_status === "Verified"
+                              ? "Approved"
+                              : business.verification_status}
                           </span>
                         </td>
 
@@ -985,6 +1114,26 @@ export default function GovernmentDashboard() {
         {/* AGE VERIFICATION MONITORING */}
         {activeMenu === "Age Verification Monitoring" && (
           <>
+            <div className="mb-6 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={exportAgeExcel}
+                disabled={filteredAgeVerifications.length === 0}
+                className="rounded-lg bg-[#541D2E] px-5 py-3 text-sm font-medium text-white transition hover:bg-[#713247] disabled:opacity-50"
+              >
+                ↓ Export Excel
+              </button>
+
+              <button
+                type="button"
+                onClick={exportAgePDF}
+                disabled={filteredAgeVerifications.length === 0}
+                className="rounded-lg border border-[#B68A45] bg-white px-5 py-3 text-sm font-medium text-[#541D2E] transition hover:bg-[#F5EBDD] disabled:opacity-50"
+              >
+                ↓ Export PDF
+              </button>
+            </div>
+
             <div className="mb-6 grid grid-cols-1 gap-5 sm:grid-cols-3">
               <div className="rounded-xl border border-[#E9DED5] bg-white p-6 shadow-sm">
                 <p className="text-sm text-[#8A7778]">

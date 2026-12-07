@@ -19,18 +19,29 @@ export default function SignupPage() {
     setMessage("");
     setError("");
 
-    const { error } = await supabase.auth.signUp({
-      email,
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
       password,
       options: {
         data: {
-          full_name: fullName,
+          full_name: fullName.trim(),
         },
+        emailRedirectTo: `${window.location.origin}/login`,
       },
     });
 
     if (error) {
       setError(error.message);
+    } else if (data.user && data.user.identities?.length === 0) {
+      // Supabase hides duplicate emails: no error, but no identities either.
+      setError("This email is already registered. Please sign in instead.");
+    } else if (data.session) {
+      // Email confirmation is disabled: the user is already signed in.
+      setMessage("Account created successfully! Redirecting to sign in...");
+      await supabase.auth.signOut();
+      setTimeout(() => {
+        window.location.href = "/login";
+      }, 1200);
     } else {
       setMessage(
         "Registration successful! Please check your email to verify your account."
@@ -47,7 +58,7 @@ export default function SignupPage() {
     <main className="min-h-screen flex items-center justify-center bg-[#f8f4ed] px-6 py-12">
       <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg">
         <div className="mb-8 text-center">
-          <h1 className="font-poppins text-4xl font-semibold text-[#641c2b]">
+          <h1 className="font-serif text-4xl font-semibold text-[#641c2b]">
             VerAge
           </h1>
           <p className="mt-2 text-sm text-gray-500">
