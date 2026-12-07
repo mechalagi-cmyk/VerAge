@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -14,39 +13,252 @@ type Business = {
 
 type CameraMode = "ktp" | "face" | null;
 
-function extractBirthDate(text: string) {
-  const patterns = [
-    /\b(\d{2})[-/.](\d{2})[-/.](\d{4})\b/,
-    /\b(\d{2})\s+(\d{2})\s+(\d{4})\b/,
-  ];
+/* -------------------------------------------------------------------------- */
+/*  OCR helpers                                                               */
+/* -------------------------------------------------------------------------- */
 
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
+// KTP card ratio (85.6 mm x 53.98 mm)
+const KTP_RATIO = 1.586;
 
-    if (match) {
-      const day = match[1];
-      const month = match[2];
-      const year = match[3];
+// Tried in order; stops at the first pass that finds a valid birth date.
+// psm "11" = sparse text, "6" = single uniform block.
+const OCR_PASSES: { variant: "gray" | "binary"; psm: string }[] = [
+  { variant: "gray", psm: "11" },
+  { variant: "gray", psm: "6" },
+  { variant: "binary", psm: "11" },
+];
 
-      const date = new Date(
-        Number(year),
-        Number(month) - 1,
-        Number(day)
-      );
+// Area of the video frame that the on-screen KTP guide covers.
+function getKtpCrop(videoWidth: number, videoHeight: number) {
+  let w = videoWidth * 0.9;
+  let h = w / KTP_RATIO;
 
-      if (
-        date.getFullYear() === Number(year) &&
-        date.getMonth() === Number(month) - 1 &&
-        date.getDate() === Number(day) &&
-        date <= new Date()
-      ) {
-        return `${year}-${month}-${day}`;
-      }
+  if (h > videoHeight * 0.9) {
+    h = videoHeight * 0.9;
+    w = h * KTP_RATIO;
+  }
+
+  return {
+    x: (videoWidth - w) / 2,
+    y: (videoHeight - h) / 2,
+    w,
+    h,
+  };
+}
+
+function loadImage(file: Blob): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Gagal memuat gambar KTP."));
+    };
+
+    img.src = url;
+  });
+}
+
+function otsuThreshold(hist: number[], total: number) {
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+
+  let sumB = 0;
+  let wB = 0;
+  let maxBetween = 0;
+  let threshold = 128;
+
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (wB === 0) continue;
+
+    const wF = total - wB;
+    if (wF === 0) break;
+
+    sumB += t * hist[t];
+
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+
+    if (between > maxBetween) {
+      maxBetween = between;
+      threshold = t;
     }
+  }
+
+  return threshold;
+}
+
+// Upscale, convert to grayscale and stretch contrast so text stands out
+// from the blue KTP background. "binary" additionally turns it black/white.
+async function preprocessForOcr(
+  file: Blob,
+  variant: "gray" | "binary"
+): Promise<HTMLCanvasElement> {
+  const img = await loadImage(file);
+
+  const scale = Math.min(3, Math.max(1, 1800 / img.width));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.width * scale);
+  canvas.height = Math.round(img.height * scale);
+
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Canvas tidak tersedia di browser ini.");
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const px = imageData.data;
+  const total = px.length / 4;
+
+  const gray = new Uint8ClampedArray(total);
+  const hist = new Array<number>(256).fill(0);
+
+  for (let i = 0, j = 0; i < px.length; i += 4, j++) {
+    const g = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+    gray[j] = g;
+    hist[g]++;
+  }
+
+  const percentile = (p: number) => {
+    const target = total * p;
+    let acc = 0;
+    for (let i = 0; i < 256; i++) {
+      acc += hist[i];
+      if (acc >= target) return i;
+    }
+    return 255;
+  };
+
+  const lo = percentile(0.02);
+  const hi = percentile(0.98);
+  const range = Math.max(1, hi - lo);
+
+  const stretched = new Uint8ClampedArray(total);
+  const stretchedHist = new Array<number>(256).fill(0);
+
+  for (let j = 0; j < total; j++) {
+    const v = Math.max(0, Math.min(255, ((gray[j] - lo) * 255) / range));
+    stretched[j] = v;
+    stretchedHist[Math.round(v)]++;
+  }
+
+  const threshold =
+    variant === "binary" ? otsuThreshold(stretchedHist, total) : -1;
+
+  for (let i = 0, j = 0; i < px.length; i += 4, j++) {
+    const v =
+      variant === "binary" ? (stretched[j] > threshold ? 255 : 0) : stretched[j];
+
+    px[i] = v;
+    px[i + 1] = v;
+    px[i + 2] = v;
+    px[i + 3] = 255;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  return canvas;
+}
+
+// OCR often confuses these letters with digits.
+const OCR_DIGIT_MAP: Record<string, string> = {
+  O: "0",
+  o: "0",
+  D: "0",
+  Q: "0",
+  l: "1",
+  I: "1",
+  "|": "1",
+  "!": "1",
+};
+
+function normalizeDigits(value: string) {
+  return value.replace(/[OoDQlI|!]/g, (c) => OCR_DIGIT_MAP[c] ?? c);
+}
+
+function toBirthDate(day: string, month: string, year: string) {
+  const d = Number(normalizeDigits(day));
+  const m = Number(normalizeDigits(month));
+  const y = Number(normalizeDigits(year));
+
+  if (!Number.isInteger(d) || !Number.isInteger(m) || !Number.isInteger(y)) {
+    return null;
+  }
+
+  const now = new Date();
+
+  // Plausible birth years only (blocks random 4-digit numbers).
+  if (y < now.getFullYear() - 110 || y > now.getFullYear()) return null;
+
+  const date = new Date(y, m - 1, d);
+
+  if (
+    date.getFullYear() !== y ||
+    date.getMonth() !== m - 1 ||
+    date.getDate() !== d ||
+    date > now
+  ) {
+    return null;
+  }
+
+  return {
+    iso: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+    time: date.getTime(),
+  };
+}
+
+// Finds dd-mm-yyyy style dates, tolerating OCR letter/digit mix-ups and
+// different separators. A separator is required, so the 16-digit NIK never matches.
+function findDates(text: string) {
+  const pattern =
+    /([0-3OoDlI|][0-9OoDlI|])[\s\-/.,:_—–]+([01OoDlI|][0-9OoDlI|])[\s\-/.,:_—–]+([12][0-9OoDlI|]{3})/g;
+
+  const found: { iso: string; time: number }[] = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(text)) !== null) {
+    const parsed = toBirthDate(match[1], match[2], match[3]);
+    if (parsed) found.push(parsed);
+  }
+
+  return found;
+}
+
+function extractBirthDate(text: string) {
+  const lines = text.split(/\r?\n/);
+
+  // 1. Prefer the line labelled "Tempat/Tgl Lahir" (tolerating OCR typos).
+  for (let i = 0; i < lines.length; i++) {
+    if (/l[a4]h[il1!|]r|tgl|tempat/i.test(lines[i])) {
+      const dates = findDates(`${lines[i]} ${lines[i + 1] ?? ""}`);
+      if (dates.length > 0) return dates[0].iso;
+    }
+  }
+
+  // 2. Otherwise take the earliest valid date in the text
+  //    (birth date is always earlier than issue/expiry dates).
+  const all = findDates(text);
+  if (all.length > 0) {
+    all.sort((a, b) => a.time - b.time);
+    return all[0].iso;
   }
 
   return "";
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Page                                                                      */
+/* -------------------------------------------------------------------------- */
 
 export default function AgeVerificationPage() {
   const supabase = createClient();
@@ -60,6 +272,7 @@ export default function AgeVerificationPage() {
   const [businessId, setBusinessId] = useState("");
 
   const [cameraMode, setCameraMode] = useState<CameraMode>(null);
+  const [videoSize, setVideoSize] = useState({ w: 0, h: 0 });
 
   const [ktpFile, setKtpFile] = useState<File | null>(null);
   const [faceFile, setFaceFile] = useState<File | null>(null);
@@ -78,6 +291,11 @@ export default function AgeVerificationPage() {
     age: number;
     verification_result: string;
   } | null>(null);
+
+  const ktpGuide =
+    cameraMode === "ktp" && videoSize.w > 0
+      ? getKtpCrop(videoSize.w, videoSize.h)
+      : null;
 
   useEffect(() => {
     async function loadBusinesses() {
@@ -134,15 +352,29 @@ export default function AgeVerificationPage() {
     try {
       streamRef.current?.getTracks().forEach((track) => track.stop());
 
+      // Ask for a high resolution: the default (often 640x480) is too small
+      // for OCR to read the small text on a KTP.
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode:
-            mode === "ktp" ? "environment" : "user",
+          facingMode: mode === "ktp" ? "environment" : "user",
+          width: { ideal: mode === "ktp" ? 1920 : 1280 },
+          height: { ideal: mode === "ktp" ? 1080 : 720 },
         },
         audio: false,
       });
 
+      // Keep the card sharp: continuous autofocus where the device supports it.
+      try {
+        const [track] = stream.getVideoTracks();
+        await track.applyConstraints({
+          advanced: [{ focusMode: "continuous" }],
+        } as unknown as MediaTrackConstraints);
+      } catch {
+        // Not supported on this device, safe to ignore.
+      }
+
       streamRef.current = stream;
+      setVideoSize({ w: 0, h: 0 });
       setCameraMode(mode);
     } catch {
       setMessage(
@@ -154,6 +386,7 @@ export default function AgeVerificationPage() {
   function stopCamera() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    setVideoSize({ w: 0, h: 0 });
     setCameraMode(null);
   }
 
@@ -165,9 +398,18 @@ export default function AgeVerificationPage() {
       return;
     }
 
+    const mode = cameraMode;
+
+    // KTP: crop to the on-screen guide so the card fills the image.
+    // Face: keep the full frame.
+    const crop =
+      mode === "ktp"
+        ? getKtpCrop(video.videoWidth, video.videoHeight)
+        : { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight };
+
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    canvas.width = Math.round(crop.w);
+    canvas.height = Math.round(crop.h);
 
     const context = canvas.getContext("2d");
 
@@ -176,7 +418,17 @@ export default function AgeVerificationPage() {
       return;
     }
 
-    context.drawImage(video, 0, 0);
+    context.drawImage(
+      video,
+      crop.x,
+      crop.y,
+      crop.w,
+      crop.h,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
 
     canvas.toBlob(
       (blob) => {
@@ -184,8 +436,6 @@ export default function AgeVerificationPage() {
           setMessage("Gagal memproses foto.");
           return;
         }
-
-        const mode = cameraMode;
 
         const file = new File(
           [blob],
@@ -198,6 +448,8 @@ export default function AgeVerificationPage() {
         if (mode === "ktp") {
           setKtpFile(file);
           setKtpPreview(preview);
+          setBirthDate("");
+          setOcrStatus("Pending");
         }
 
         if (mode === "face") {
@@ -208,7 +460,7 @@ export default function AgeVerificationPage() {
         stopCamera();
       },
       "image/jpeg",
-      0.85
+      mode === "ktp" ? 0.95 : 0.85
     );
   }
 
@@ -219,34 +471,63 @@ export default function AgeVerificationPage() {
     }
 
     setOcrLoading(true);
-    setMessage("");
+    setMessage("Menyiapkan OCR... (pertama kali bisa agak lama)");
 
     try {
       const worker = await createWorker("ind+eng");
 
-      const {
-        data: { text },
-      } = await worker.recognize(ktpFile);
+      try {
+        let extractedDate = "";
 
-      await worker.terminate();
+        for (let i = 0; i < OCR_PASSES.length; i++) {
+          const pass = OCR_PASSES[i];
 
-      const extractedDate = extractBirthDate(text);
+          setMessage(
+            `Membaca KTP... (percobaan ${i + 1}/${OCR_PASSES.length})`
+          );
 
-      if (extractedDate) {
-        setBirthDate(extractedDate);
-        setOcrStatus("Completed");
-        setMessage(
-          "Tanggal lahir berhasil dibaca. Mohon periksa kembali dengan KTP asli."
-        );
-      } else {
-        setOcrStatus("Failed");
-        setMessage(
-          "Tanggal lahir belum terbaca. Silakan masukkan secara manual sesuai KTP."
-        );
+          // Cast: the PSM enum type in tesseract.js is awkward under isolatedModules.
+          await worker.setParameters({
+            tessedit_pageseg_mode: pass.psm,
+            preserve_interword_spaces: "1",
+          } as never);
+
+          const processed = await preprocessForOcr(ktpFile, pass.variant);
+
+          const {
+            data: { text },
+          } = await worker.recognize(processed);
+
+          if (process.env.NODE_ENV === "development") {
+            console.log(`[OCR pass ${i + 1}]`, text);
+          }
+
+          extractedDate = extractBirthDate(text);
+
+          if (extractedDate) break;
+        }
+
+        if (extractedDate) {
+          setBirthDate(extractedDate);
+          setOcrStatus("Completed");
+          setMessage(
+            "Tanggal lahir berhasil dibaca. Mohon periksa kembali dengan KTP asli."
+          );
+        } else {
+          setOcrStatus("Failed");
+          setMessage(
+            "Tanggal lahir belum terbaca. Foto ulang dengan KTP memenuhi bingkai dan tanpa pantulan cahaya, atau masukkan manual sesuai KTP."
+          );
+        }
+      } finally {
+        await worker.terminate();
       }
-    } catch {
+    } catch (err) {
+      console.error("OCR error:", err);
       setOcrStatus("Failed");
-      setMessage("OCR gagal dijalankan. Coba lagi.");
+      setMessage(
+        "OCR gagal dijalankan. Periksa koneksi internet lalu coba lagi."
+      );
     } finally {
       setOcrLoading(false);
     }
@@ -422,7 +703,7 @@ export default function AgeVerificationPage() {
             </h2>
 
             <p className="my-2 text-sm text-[#8A7778]">
-              Use the rear camera to photograph the customer's KTP.
+              Use the rear camera to photograph the customer&apos;s KTP.
             </p>
 
             {ktpPreview && (
@@ -486,13 +767,42 @@ export default function AgeVerificationPage() {
 
           {cameraMode && (
             <div className="rounded-xl border border-[#E9DED5] p-4">
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full rounded-lg bg-black"
-              />
+              <div className="relative overflow-hidden rounded-lg bg-black">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  onLoadedMetadata={(e) =>
+                    setVideoSize({
+                      w: e.currentTarget.videoWidth,
+                      h: e.currentTarget.videoHeight,
+                    })
+                  }
+                  className="block w-full"
+                />
+
+                {ktpGuide && (
+                  <div
+                    className="pointer-events-none absolute rounded-md border-2 border-[#B68A45]"
+                    style={{
+                      left: `${(ktpGuide.x / videoSize.w) * 100}%`,
+                      top: `${(ktpGuide.y / videoSize.h) * 100}%`,
+                      width: `${(ktpGuide.w / videoSize.w) * 100}%`,
+                      height: `${(ktpGuide.h / videoSize.h) * 100}%`,
+                      boxShadow: "0 0 0 9999px rgba(0,0,0,0.45)",
+                    }}
+                  />
+                )}
+              </div>
+
+              {cameraMode === "ktp" && (
+                <p className="mt-3 text-xs text-[#8A7778]">
+                  Posisikan KTP memenuhi bingkai, hindari pantulan cahaya pada
+                  hologram, lalu tahan sebentar sampai teks tajam sebelum
+                  menekan Capture.
+                </p>
+              )}
 
               <div className="mt-3 flex gap-2">
                 <button
