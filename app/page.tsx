@@ -1,3 +1,4 @@
+import NavAuthButton from "./components/NavAuthButton";
 
 export default function Home() {
   return (
@@ -14,9 +15,7 @@ export default function Home() {
           <a href="#portal">Portal</a>
         </div>
 
-        <a href="/login" className="nav-button">
-          Login
-        </a>
+        <NavAuthButton />
       </nav>
 
       <section className="hero">

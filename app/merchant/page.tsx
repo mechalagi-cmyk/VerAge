@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
-import Logo from "../components/Logo";
+import ProfileMenu from "../components/ProfileMenu";
 
 const WestJavaMap = dynamic(
   () => import("../components/maps/WestJavaMap"),
@@ -68,7 +68,7 @@ export default function MerchantDashboard() {
 
   async function handleLogout() {
     await supabase.auth.signOut();
-    router.push("/login");
+    router.replace("/");
     router.refresh();
   }
 
@@ -335,16 +335,7 @@ onClick={() => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={loadUser}
-            disabled={accountLoading}
-            title={email || "VerAge"}
-            aria-label="VerAge"
-            className="shrink-0 rounded-xl disabled:cursor-wait disabled:opacity-60"
-          >
-            <Logo size={40} />
-          </button>
+          <ProfileMenu role="merchant" onSignOut={handleLogout} />
         </header>
 
         {/* DASHBOARD */}

@@ -52,7 +52,6 @@ export default function LoginPage() {
           {
             id: data.user.id,
             role: "merchant",
-            full_name: data.user.user_metadata?.full_name ?? null,
           },
           { onConflict: "id" }
         )

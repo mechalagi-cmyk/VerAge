@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
 import Logo from "../components/Logo";
+import ProfileMenu from "../components/ProfileMenu";
 
 const WestJavaMap = dynamic(
   () => import("../components/maps/WestJavaMap"),
@@ -226,7 +227,7 @@ export default function GovernmentDashboard() {
   // LOGOUT
   async function handleLogout() {
     await supabase.auth.signOut();
-    router.replace("/login");
+    router.replace("/");
     router.refresh();
   }
 
@@ -808,12 +809,16 @@ export default function GovernmentDashboard() {
           </div>
           </div>
 
-          <button
-            onClick={loadDashboard}
-            className="rounded-lg border border-[#E9DED5] bg-white px-5 py-3 text-sm text-[#541D2E] hover:bg-[#F5EBDD]"
-          >
-            ↻ Refresh Data
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={loadDashboard}
+              className="rounded-lg border border-[#E9DED5] bg-white px-5 py-3 text-sm text-[#541D2E] hover:bg-[#F5EBDD]"
+            >
+              ↻ Refresh Data
+            </button>
+
+            <ProfileMenu role="government" onSignOut={handleLogout} />
+          </div>
         </div>
 
         {/* NOTIFICATIONS */}
