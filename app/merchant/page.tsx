@@ -335,7 +335,7 @@ onClick={() => {
             </div>
           </div>
 
-          <ProfileMenu role="merchant" onSignOut={handleLogout} />
+          <ProfileMenu role="merchant" />
         </header>
 
         {/* DASHBOARD */}

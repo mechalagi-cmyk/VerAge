@@ -5,10 +5,9 @@ import { createClient } from "../../lib/supabase/client";
 
 type ProfileMenuProps = {
   role: "merchant" | "government";
-  onSignOut: () => void;
 };
 
-export default function ProfileMenu({ role, onSignOut }: ProfileMenuProps) {
+export default function ProfileMenu({ role }: ProfileMenuProps) {
   const supabase = createClient();
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -81,14 +80,10 @@ export default function ProfileMenu({ role, onSignOut }: ProfileMenuProps) {
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-label="Open profile"
-        className="flex items-center gap-3 rounded-xl border border-[#E9DED5] bg-white py-1.5 pl-1.5 pr-3 transition hover:border-[#B68A45] hover:bg-[#F5EBDD]"
+        title={displayName}
+        className="grid h-11 w-11 place-items-center rounded-xl bg-[#541D2E] text-base font-bold text-white shadow-sm ring-offset-2 transition hover:bg-[#713247] focus:outline-none focus:ring-2 focus:ring-[#B68A45]"
       >
-        <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#541D2E] text-sm font-bold text-white">
-          {roleLetter}
-        </span>
-        <span className="hidden max-w-[140px] truncate text-left text-sm font-semibold text-[#541D2E] sm:block">
-          {displayName}
-        </span>
+        {roleLetter}
       </button>
 
       {open && (
@@ -139,14 +134,6 @@ export default function ProfileMenu({ role, onSignOut }: ProfileMenuProps) {
             className="mt-4 w-full rounded-lg bg-[#541D2E] py-2.5 text-sm font-medium text-white transition hover:bg-[#713247] disabled:opacity-50"
           >
             {saving ? "Saving..." : "Save Profile"}
-          </button>
-
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="mt-2 w-full rounded-lg border border-[#E9DED5] py-2.5 text-sm font-medium text-[#541D2E] transition hover:bg-[#F5EBDD]"
-          >
-            Sign Out
           </button>
         </div>
       )}

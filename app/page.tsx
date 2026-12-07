@@ -1,4 +1,5 @@
 import NavAuthButton from "./components/NavAuthButton";
+import NavLinks from "./components/NavLinks";
 
 export default function Home() {
   return (
@@ -9,11 +10,7 @@ export default function Home() {
           VerAge
         </a>
 
-        <div className="nav-links">
-          <a href="#about">About</a>
-          <a href="#system">Our System</a>
-          <a href="#portal">Portal</a>
-        </div>
+        <NavLinks />
 
         <NavAuthButton />
       </nav>

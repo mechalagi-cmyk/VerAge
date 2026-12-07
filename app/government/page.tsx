@@ -817,7 +817,7 @@ export default function GovernmentDashboard() {
               ↻ Refresh Data
             </button>
 
-            <ProfileMenu role="government" onSignOut={handleLogout} />
+            <ProfileMenu role="government" />
           </div>
         </div>
 

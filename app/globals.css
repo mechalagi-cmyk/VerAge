@@ -79,8 +79,36 @@ a {
   font-size: 14px;
 }
 
+.nav-links a {
+  position: relative;
+  padding: 6px 0;
+  transition: color 0.2s;
+}
+
 .nav-links a:hover {
   color: var(--teal);
+}
+
+.nav-links a.active {
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.nav-links a.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--teal);
+}
+
+#about,
+#system,
+#portal {
+  scroll-margin-top: 78px;
 }
 
 .nav-button {
