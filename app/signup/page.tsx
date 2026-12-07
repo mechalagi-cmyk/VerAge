@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createClient } from "../../lib/supabase/client";
+import PasswordInput from "../components/PasswordInput";
 
 export default function SignupPage() {
   const supabase = createClient();
@@ -80,6 +81,7 @@ export default function SignupPage() {
             <input
               type="text"
               required
+              autoComplete="name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="Enter your full name"
@@ -94,6 +96,7 @@ export default function SignupPage() {
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Enter your email"
@@ -105,14 +108,12 @@ export default function SignupPage() {
             <label className="mb-2 block text-sm font-medium text-gray-700">
               Password
             </label>
-            <input
-              type="password"
-              required
-              minLength={6}
+            <PasswordInput
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 6 characters"
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-[#641c2b]"
+              minLength={6}
+              autoComplete="new-password"
             />
           </div>
 

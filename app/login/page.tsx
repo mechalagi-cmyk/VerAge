@@ -1,9 +1,9 @@
-
 "use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
+import PasswordInput from "../components/PasswordInput";
 
 export default function LoginPage() {
   const supabase = createClient();
@@ -119,6 +119,7 @@ export default function LoginPage() {
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Enter your email"
@@ -127,17 +128,24 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-medium text-gray-700">
-              Password
-            </label>
+            <div className="mb-2 flex items-center justify-between">
+              <label className="block text-sm font-medium text-gray-700">
+                Password
+              </label>
 
-            <input
-              type="password"
-              required
+              <a
+                href="/forgot-password"
+                className="text-sm font-medium text-[#641c2b] hover:underline"
+              >
+                Forgot password?
+              </a>
+            </div>
+
+            <PasswordInput
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-[#641c2b]"
+              autoComplete="current-password"
             />
           </div>
 
